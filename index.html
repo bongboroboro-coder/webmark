@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>링크 보관함 · Webmarks</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --accent: #2563eb;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .grid { display: grid; gap: 8px; }
+    input, select, button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      padding: 10px 12px;
+      background: #fff;
+      color: var(--text);
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+    .chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: #e2e8f0;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .chip.active { background: var(--text); color: #fff; border-color: var(--text); }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .toolbar input { flex: 1; min-width: 180px; }
+    .item-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+    .badge { color: var(--accent); font-weight: 700; }
+    .item-title { display: block; margin-top: 6px; font-weight: 700; color: var(--text); text-decoration: none; word-break: break-all; }
+    .item-title:hover { text-decoration: underline; }
+    .item-url { font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 2px; }
+    .item-memo { font-size: 13px; color: #334155; margin-top: 6px; }
+    .actions { display: flex; gap: 12px; margin-top: 8px; font-size: 12px; }
+    .link-btn { background: none; border: none; padding: 0; color: var(--danger); cursor: pointer; }
+    .io-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .io-row button, .io-row label {
+      font-size: 12px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #fff;
+      cursor: pointer;
+    }
+    .io-row input[type="file"] { display: none; }
+    .empty { text-align: center; color: var(--muted); padding: 28px 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>링크 보관함</h1>
+
+    <section class="card">
+      <div class="grid">
+        <input id="urlInput" type="url" placeholder="URL 붙여넣기 (예: https://youtu.be/...)" autocomplete="off" />
+        <input id="titleInput" type="text" placeholder="제목 (비워두면 URL로 저장)" />
+        <input id="memoInput" type="text" placeholder="메모 (예: 성수, 주말 전시)" />
+      </div>
+      <div id="categoryChips" class="chips"></div>
+      <button id="addBtn" class="btn-primary" style="width:100%;" type="button">저장하기</button>
+    </section>
+
+    <section class="card">
+      <div class="toolbar">
+        <input id="searchInput" type="search" placeholder="제목, 메모, URL 검색" />
+      </div>
+      <div id="filterChips" class="chips"></div>
+      <div class="io-row">
+        <button id="exportBtn" type="button">JSON 내보내기</button>
+        <label for="importFile">JSON 가져오기</label>
+        <input id="importFile" type="file" accept="application/json" />
+      </div>
+    </section>
+
+    <main id="list"></main>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'webmarks_bookmarks_v1';
+    const CATEGORIES = ['유튜브', '카페', '박물관', '기타'];
+
+    let bookmarks = loadBookmarks();
+    let selectedCategory = '유튜브';
+    let activeFilter = '전체';
+
+    const el = {
+      url: document.getElementById('urlInput'),
+      title: document.getElementById('titleInput'),
+      memo: document.getElementById('memoInput'),
+      categoryChips: document.getElementById('categoryChips'),
+      filterChips: document.getElementById('filterChips'),
+      search: document.getElementById('searchInput'),
+      addBtn: document.getElementById('addBtn'),
+      list: document.getElementById('list'),
+      exportBtn: document.getElementById('exportBtn'),
+      importFile: document.getElementById('importFile'),
+    };
+
+    function loadBookmarks() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      } catch {
+        return [];
+      }
+    }
+
+    function saveBookmarks() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(bookmarks));
+    }
+
+    function detectCategory(url, title, memo) {
+      const text = `${url} ${title} ${memo}`.toLowerCase();
+      if (text.includes('youtube.com') || text.includes('youtu.be') || text.includes('유튜브')) return '유튜브';
+      if (text.includes('cafe') || text.includes('coffee') || text.includes('카페') || text.includes('로스터리')) return '카페';
+      if (text.includes('museum') || text.includes('gallery') || text.includes('박물관') || text.includes('미술관') || text.includes('전시')) return '박물관';
+      return '기타';
+    }
+
+    function normalizeUrl(raw) {
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    }
+
+    function renderChips() {
+      el.categoryChips.innerHTML = CATEGORIES.map((cat) =>
+        `<button type="button" class="chip ${selectedCategory === cat ? 'active' : ''}" data-cat="${cat}">${cat}</button>`
+      ).join('');
+
+      const tabs = ['전체', ...CATEGORIES];
+      el.filterChips.innerHTML = tabs.map((tab) =>
+        `<button type="button" class="chip ${activeFilter === tab ? 'active' : ''}" data-filter="${tab}">${tab}</button>`
+      ).join('');
+    }
+
+    function escapeHtml(str = '') {
+      return str.replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+    }
+
+    function renderList() {
+      const q = el.search.value.trim().toLowerCase();
+      const filtered = bookmarks.filter((item) => {
+        const matchCat = activeFilter === '전체' || item.category === activeFilter;
+        const matchQ = !q ||
+          item.title.toLowerCase().includes(q) ||
+          item.url.toLowerCase().includes(q) ||
+          (item.memo || '').toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      if (!filtered.length) {
+        el.list.innerHTML = '<div class="card empty">저장된 링크가 없습니다.</div>';
+        return;
+      }
+
+      el.list.innerHTML = filtered.map((item) => `
+        <article class="card">
+          <div class="item-head">
+            <span class="badge">${escapeHtml(item.category)}</span>
+            <span>${escapeHtml(item.createdAt)}</span>
+          </div>
+          <a class="item-title" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
+          <div class="item-url">${escapeHtml(item.url)}</div>
+          ${item.memo ? `<div class="item-memo">${escapeHtml(item.memo)}</div>` : ''}
+          <div class="actions">
+            <button type="button" class="link-btn" data-delete="${escapeHtml(item.id)}">삭제</button>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    el.url.addEventListener('input', () => {
+      selectedCategory = detectCategory(el.url.value, el.title.value, el.memo.value);
+      renderChips();
+    });
+
+    el.categoryChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat]');
+      if (!btn) return;
+      selectedCategory = btn.dataset.cat;
+      renderChips();
+    });
+
+    el.filterChips.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      activeFilter = btn.dataset.filter;
+      renderChips();
+      renderList();
+    });
+
+    el.addBtn.addEventListener('click', () => {
+      const url = normalizeUrl(el.url.value);
+      if (!url) return;
+      bookmarks.unshift({
+        id: String(Date.now()),
+        url,
+        title: el.title.value.trim() || url,
+        category: selectedCategory,
+        memo: el.memo.value.trim(),
+        createdAt: new Date().toISOString().slice(0, 10),
+      });
+      saveBookmarks();
+      el.url.value = '';
+      el.title.value = '';
+      el.memo.value = '';
+      renderList();
+    });
+
+    el.list.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-delete]');
+      if (!btn) return;
+      bookmarks = bookmarks.filter((item) => item.id !== btn.dataset.delete);
+      saveBookmarks();
+      renderList();
+    });
+
+    el.search.addEventListener('input', renderList);
+
+    el.exportBtn.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(bookmarks, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'webmarks-backup.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    el.importFile.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (Array.isArray(parsed)) {
+          bookmarks = parsed;
+          saveBookmarks();
+          renderList();
+        }
+      } catch {
+        alert('올바른 JSON 백업 파일이 아닙니다.');
+      }
+      e.target.value = '';
+    });
+
+    renderChips();
+    renderList();
+  </script>
+</body>
+</html>
